@@ -36,6 +36,9 @@ contract ExternalTokenConverterFactory {
         ExternalTokenConverter.Params memory p
     ) external returns (address converter) {
         if (p.creator == address(0)) p.creator = msg.sender;
+        // The converter resolves a zero beneficiary to the creator; the index carries the
+        // resolved wallet so nobody reading the event mistakes it for "no beneficiary".
+        if (p.beneficiary == address(0)) p.beneficiary = p.creator;
         converter = address(new ExternalTokenConverter(p));
         converters.push(converter);
         isConverter[converter] = true;

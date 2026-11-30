@@ -134,6 +134,10 @@ describe("ExternalTokenConverter", function () {
         expect(await c.beneficiary()).to.equal(creator.address);
         const d = await create(baseParams({ beneficiary: AddressZero, creator: AddressZero }), alice);
         expect(await d.beneficiary()).to.equal(alice.address);
+        const rc = await (await factory.connect(alice).createConverter(baseParams({ beneficiary: AddressZero, creator: AddressZero }))).wait();
+        const ev = rc.events.find((e: any) => e.event === "ConverterCreated");
+        expect(ev.args.beneficiary).to.equal(alice.address);
+        expect(ev.args.creator).to.equal(alice.address);
     });
 
     it("rejects bad params", async function () {
