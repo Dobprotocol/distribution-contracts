@@ -84,3 +84,11 @@ $DOBI que alguien puede canjear. La ruta es por orden de llegada; cuando se agot
 2. Transferir 533.400 B al converter.
 3. `activate(533400)` desde el `creator`.
 4. Programar el keeper de `claimAndForward(USDC, [rondas])` después de cada `createDistribution`.
+
+## Desplegado en Base mainnet (2026-11-30)
+
+- Fábrica: `0x6bFc9757C851FEf20ce8455B93e30aaf11b085B2` (CREATE2 vía `0x4e59…956C`, salt 0, código de `7d4da42`).
+- Convertidor $DOBI → B: `0x3aBFb0b3D6c2150e41625B360Dcdb22DF82b985A`. Creador y beneficiario: `0xbda6…6220`. Lote de 5.000 $DOBI por 3 B, con burn, sin KYC.
+- El convertidor tiene 533.400 B y **no está activado**. `activate(533400)` es irreversible y se llama cuando exista la UI de canje. Hasta entonces `recoverB()` devuelve los B.
+- Revisión previa: antes del deploy se simuló todo en un fork de Base con el $DOBI y el B reales (canje de 1 lote: −5.000 $DOBI de supply, +3 B). De ahí salieron dos arreglos: el evento publicaba beneficiario 0 (PR #11), y la página de despliegue ahora toma la dirección del convertidor de `ConverterCreated` y comprueba el creador antes de enviar el B.
+- Pendientes: UI de canje, keeper de `claimAndForward` (rondas vencen a los 365 días) y verificación en Sourcify (el build-info de `7d4da42` está en `artifacts/build-info`).
