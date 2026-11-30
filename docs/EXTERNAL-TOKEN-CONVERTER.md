@@ -28,6 +28,8 @@ vía e irreversible: el token externo se quema.
   - Invariante: `bConverted ≤ totalB ≤ B depositado`.
 - **Sin poderes.** Sin owner, sin proxy, sin setters y sin rescate de B después de activar. El B que
   llegue después de activar queda inmovilizado, aunque sigue cobrando para el beneficiary.
+- **Beneficiary por defecto.** `beneficiary = address(0)` significa el `creator`: como las shares no
+  asignadas de un pool de DobProtocol, el ingreso del B que nadie convirtió es de quien lo puso.
 - **Gate opcional.** `kyc` es un registro con `isApproved(address)`, mismo shape que `KycRegistry` de
   conductors-contracts; `address(0)` = sin gate.
 - **Ingreso del B no convertido.** El B que espera en el converter es un holder más: cada ronda de
@@ -59,8 +61,8 @@ que el B convertido cobra en la ronda siguiente como cualquier holder.
 | `lotSize` / `bPerLot` | `5000e18` / `3` |
 | `burnOnConvert` | `true`: el AgentToken tiene `burn(uint256)` y `burnFrom`, y `_burn` baja `totalSupply` |
 | `totalB` | 533.400 (60%) = 177.800 lotes = 889 M $DOBI |
-| `kyc` | a decidir; `address(0)` = sin gate |
-| `beneficiary` | wallet o Safe de DOBI |
+| `kyc` | `address(0)`: sin gate (decidido 2026-11-30) |
+| `beneficiary` | `address(0)` = el `creator` (el dueño del B, `0xbda6…6220`) |
 
 Reparto de B: 30% queda en DOBI (se transfiere directo, sin vesting), 10% airdrops y 60% al converter.
 No hay tope por wallet.
@@ -70,8 +72,11 @@ liquidity pool registrado (`isLiquidityPool`). Un `transferFrom` del holder al c
 impuesto, y `burn` tampoco: el converter recibe el monto exacto. Si DOBI registrara el converter como
 liquidity pool, `convert` revertiría con `UnexpectedTransferAmount`; no hay que hacerlo.
 
-**Cobertura.** El supply de $DOBI es ~998,6 M, así que el 60% de B alcanza para ~89% del supply. La
-ruta es por orden de llegada: cuando se agota, `convert` revierte con `ExceedsAvailable`.
+**Cobertura.** El supply de $DOBI es ~998,6 M, pero ~109,1 M están en `0x…dEaD` (quemados, sin
+dueño). El circulante real es ~889,4 M y los 177.800 lotes cubren 889,0 M: prácticamente todo el
+$DOBI que alguien puede canjear. La ruta es por orden de llegada; cuando se agota, `convert` revierte con
+`ExceedsAvailable`. Una UI que cree converters debe calcular la tasa sobre el circulante, descontando
+`0x…dEaD` y `address(0)`.
 
 ## Despliegue (lo hace el owner, no está automatizado)
 

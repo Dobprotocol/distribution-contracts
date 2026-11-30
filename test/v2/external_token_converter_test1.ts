@@ -129,14 +129,19 @@ describe("ExternalTokenConverter", function () {
         expect(await c.creator()).to.equal(alice.address);
     });
 
+    it("beneficiary defaults to the creator", async function () {
+        const c = await create(baseParams({ beneficiary: AddressZero }));
+        expect(await c.beneficiary()).to.equal(creator.address);
+        const d = await create(baseParams({ beneficiary: AddressZero, creator: AddressZero }), alice);
+        expect(await d.beneficiary()).to.equal(alice.address);
+    });
+
     it("rejects bad params", async function () {
         const C = await ethers.getContractFactory("ExternalTokenConverter");
         await expect(factory.createConverter(baseParams({ lotSize: BigNumber.from(0) })))
             .to.be.revertedWithCustomError(C, "ZeroAmount");
         await expect(factory.createConverter(baseParams({ bPerLot: 0 })))
             .to.be.revertedWithCustomError(C, "ZeroAmount");
-        await expect(factory.createConverter(baseParams({ beneficiary: AddressZero })))
-            .to.be.revertedWithCustomError(C, "ZeroAddress");
         await expect(factory.createConverter(baseParams({ externalToken: bTok.address })))
             .to.be.revertedWithCustomError(C, "SameToken");
         // pool whose participation token is not bToken
