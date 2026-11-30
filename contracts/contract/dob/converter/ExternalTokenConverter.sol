@@ -77,7 +77,7 @@ contract ExternalTokenConverter is ReentrancyGuard {
         address kyc;           // isApproved(address) gate; address(0) = ungated
         uint64 startTime;      // absolute earliest open time; 0 = none
         uint64 graceSeconds;   // the route opens this long after activation
-        address beneficiary;   // receives the distributions earned by unconverted B
+        address beneficiary;   // receives the distributions earned by unconverted B; address(0) = creator
         address creator;       // deposits B; may recover it before activation
     }
 
@@ -127,9 +127,11 @@ contract ExternalTokenConverter is ReentrancyGuard {
             p.externalToken == address(0) ||
             p.bToken == address(0) ||
             p.pool == address(0) ||
-            p.beneficiary == address(0) ||
             p.creator == address(0)
         ) revert ZeroAddress();
+        // Like unassigned shares in a DobProtocol pool, the income of B nobody has converted
+        // yet belongs to whoever put that B here unless another wallet is named.
+        if (p.beneficiary == address(0)) p.beneficiary = p.creator;
         if (p.externalToken == p.bToken) revert SameToken();
         if (p.lotSize == 0 || p.bPerLot == 0) revert ZeroAmount();
         // The B handed out must be the pool's own participation token, or the income
