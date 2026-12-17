@@ -24,5 +24,13 @@
     "0xD298d88026bB69f369ea6EC4791897e9D4F69e2E"
   ],
   "holderRewardDistributor": "0x9162820C7ea319537A92fbac7641AAE3ae022F0E",
-  "holderRewardDistributorOwner": "0x305DaB055730E0b3AB193051e67ADa3E9BC59142"
+  "holderRewardDistributorOwner": "0x305DaB055730E0b3AB193051e67ADa3E9BC59142",
+  "permissionedTokenFactory": "0xbB17b5710517c5C3a5E6D0399Ecdd215e585341D",
+  "complianceWrapperFactory": "0xDb6cFE371d975BC1710fc8439ac069653d8AcD23",
+  "permissionedE2E": {
+    "asset": "0x8651F2C1e0e64769f4847f9cb0E8Ccca6D3B1Bd0",
+    "wrapper": "0xDc72B552c7Fc2f5c8387AFa36Dc1d4DEAe1a8b0F",
+    "pool": "0x0bF29CFaB133a7A2482eE7e6EebE0e01b9000123",
+    "sale": "0xEB17dAf79760210DD0bA5883423d06123da51eB3"
+  }
 }

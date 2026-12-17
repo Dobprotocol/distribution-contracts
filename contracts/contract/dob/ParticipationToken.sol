@@ -39,7 +39,7 @@ contract ParticipationToken is ERC20Pausable, ERC20Snapshot, Initializable, Part
      * contract's storage without bound. Only the pools that actually distribute
      * against this token may create one now.
      */
-    function authorizeSnapshotter(address pool) external {
+    function authorizeSnapshotter(address pool) external virtual {
         if (msg.sender != deployer) {
             revert NotDeployer();
         }
@@ -65,7 +65,7 @@ contract ParticipationToken is ERC20Pausable, ERC20Snapshot, Initializable, Part
         address from,
         address to,
         uint256 amount
-    ) internal override(ERC20Pausable, ERC20Snapshot) {
+    ) internal virtual override(ERC20Pausable, ERC20Snapshot) {
         super._beforeTokenTransfer(from, to, amount);
     }
 
