@@ -3,6 +3,7 @@ import { SignerWithAddress } from "@nomiclabs/hardhat-ethers/signers";
 import { Contract } from "ethers";
 import { expect } from "chai";
 import "@nomicfoundation/hardhat-chai-matchers";
+import { takeSnapshot, SnapshotRestorer } from "@nomicfoundation/hardhat-network-helpers";
 import { deployStorage, deployPoolLogic, deployPoolMaster, deployTokenSaleMarket } from "../utils/deploys";
 
 const Zero = ethers.constants.AddressZero;
@@ -18,6 +19,11 @@ const travel = async (seconds: number) => {
 };
 
 describe("Permissioned trades", function () {
+    // These tests move the shared EVM clock; the date-based ones later in the suite read it.
+    let clock: SnapshotRestorer;
+    before(async function () { clock = await takeSnapshot(); });
+    after(async function () { await clock.restore(); });
+
     let creator: SignerWithAddress, operational: SignerWithAddress, owner: SignerWithAddress,
         seller: SignerWithAddress, buyer: SignerWithAddress, stranger: SignerWithAddress;
     let storage: Contract, pm: Contract, factory: Contract, token: Contract, pool: Contract;
