@@ -118,7 +118,7 @@ contract DistributionPoolV2 is BasePool {
         override
         returns (string memory)
     {
-        return "3.0";
+        return "3.1";
     }
 
     /**
@@ -407,7 +407,7 @@ contract DistributionPoolV2 is BasePool {
         // snapshot (not the live balance), so shares transferred after the
         // round cannot be used to re-claim it from a fresh address.
         uint256 snapId = IParticipationSnapshot(getParticipationToken()).snapshot();
-        uint256 supply = IParticipationSnapshot(getParticipationToken()).totalSupplyAt(snapId);
+        uint256 supply = _payableSupply(snapId);
         if (supply == 0) {
             revert NoParticipationSupply();
         }
@@ -512,10 +512,36 @@ contract DistributionPoolV2 is BasePool {
         );
         uint256 bal = IParticipationSnapshot(getParticipationToken())
             .balanceOfAt(_shareholder, snapId);
+        // 3.1: a venue was left out of the supply (venues are permanent), so it
+        // claims nothing; its part already went to the other holders.
+        if (_tokenView(0xc44d6c54, uint256(uint160(_shareholder))) != 0) { // isVenue(address)
+            return 0;
+        }
         uint256 totalAmount = _S.getUint256(
             _rKey(KeyPrefix.roundTotalAmount, _token, _roundId)
         );
         return totalAmount.mul(bal).div(supply);
+    }
+
+    /// 3.1: shares held by market venues (PermissionedParticipationToken) are
+    /// not paid, so they are not in the denominator either.
+    function _payableSupply(uint256 _snapId) internal view returns (uint256 supply) {
+        supply = IParticipationSnapshot(getParticipationToken()).totalSupplyAt(_snapId);
+        uint256 v = _tokenView(0x67c70b2e, _snapId); // venueBalanceAt(uint256)
+        supply = v < supply ? supply - v : 0;
+    }
+
+    /// Optional one-word view on the participation token; 0 when it does not
+    /// implement it (plain ParticipationToken), so older tokens behave as 3.0.
+    function _tokenView(bytes4 _sel, uint256 _arg) internal view returns (uint256 r) {
+        address t = getParticipationToken();
+        assembly {
+            mstore(0x00, _sel)
+            mstore(0x04, _arg)
+            if and(staticcall(gas(), t, 0x00, 0x24, 0x00, 0x20), eq(returndatasize(), 0x20)) {
+                r := mload(0x00)
+            }
+        }
     }
 
     function _isClaimable(

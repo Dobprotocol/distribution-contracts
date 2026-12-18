@@ -5,6 +5,8 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
 import "./PermissionedParticipationToken.sol";
+import "../../interface/dob/PoolMasterInterface.sol";
+import "../../interface/dob/PoolMasterConfigInterface.sol";
 
 /**
  * @title ComplianceWrappedToken
@@ -45,9 +47,12 @@ contract ComplianceWrappedToken is PermissionedParticipationToken {
     receive() external payable {}
 
     /// Only the issuer adds shares: more supply means a smaller part for each one.
+    /// Never above the shares limit PoolMaster checked when the pool was created.
     function wrap(address to, uint256 shares) external onlyManager {
         underlying.safeTransferFrom(msg.sender, address(this), shares * lotSize);
         _mint(to, shares);
+        address config = PoolMasterInterface(poolMaster).getPoolMasterConfig();
+        if (totalSupply() > PoolMasterConfigInterface(config).getSharesLimit()) revert InvalidRules();
         emit Wrapped(to, shares);
     }
 

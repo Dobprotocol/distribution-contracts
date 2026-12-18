@@ -200,24 +200,261 @@ describe("Permissioned trades", function () {
             await t.connect(stranger).transfer(owner.address, 100);
         });
 
-        it("counts investors, not the issuer's side, and stops at the limit", async function () {
-            t = await create({ regime, lockup: 0, maxHolders: 1 });
-            expect(await t.holderCount()).to.equal(0);
+        it("counts every holder, the issuer's side included, and stops at the limit", async function () {
+            t = await create({ regime, lockup: 0, maxHolders: 2 });
+            expect(await t.holderCount()).to.equal(1); // the issuer holds the supply
             await t.connect(owner).setApproval([buyer.address, stranger.address], NEVER);
             await t.connect(owner).transfer(buyer.address, 10);
             await t.connect(buyer).transfer(buyer.address, 10); // to itself
-            expect(await t.holderCount()).to.equal(1);
+            expect(await t.holderCount()).to.equal(2);
             await expect(t.connect(owner).transfer(stranger.address, 1))
                 .to.be.revertedWithCustomError(t, "TooManyHolders");
             await t.connect(buyer).transfer(stranger.address, 10); // one leaves, one enters
-            expect(await t.holderCount()).to.equal(1);
+            expect(await t.holderCount()).to.equal(2);
             await t.connect(stranger).transfer(owner.address, 10);
-            expect(await t.holderCount()).to.equal(0);
-            // A distributor that stops being one becomes an investor.
+            expect(await t.holderCount()).to.equal(1);
+            // A distributor counts like anybody else, and the role never moves the count.
             await t.connect(owner).setDistributor(seller.address, true);
             await t.connect(owner).transfer(seller.address, 5);
+            expect(await t.holderCount()).to.equal(2);
             await t.connect(owner).setDistributor(seller.address, false);
-            expect(await t.holderCount()).to.equal(1);
+            expect(await t.holderCount()).to.equal(2);
+        });
+
+        // Audit 2026-12-17, M-2: the PoC (zz_audit_poc.ts) inverted. Distributors can no longer be
+        // used to hold more wallets than maxHolders or to free an investor's lockup.
+        it("M-2: distributors neither escape maxHolders nor free a lockup", async function () {
+            const signers = await ethers.getSigners();
+            const [d1, d2] = [signers[6], signers[7]];
+            const make = (maxHolders: number) =>
+                factory.connect(owner).createToken([owner.address, seller.address], [400000, 600000],
+                    { regime, lockup: 365 * DAY, maxHolders });
+            // a cap table larger than the limit cannot even be minted
+            await expect(make(1)).to.be.reverted;
+            const ev = (await (await make(2)).wait()).events.find((e: any) => e.event === "PermissionedTokenCreated");
+            t = await ethers.getContractAt("PermissionedParticipationToken", ev.args.token);
+            expect(await t.holderCount()).to.equal(2); // the manager counts too
+            await t.connect(owner).setApproval([buyer.address], NEVER);
+            await expect(t.connect(seller).transfer(buyer.address, 1)).to.be.revertedWithCustomError(t, "SharesLocked");
+
+            // (b) naming the locked investor a distributor does not free its lots
+            await t.connect(owner).setDistributor(seller.address, true);
+            await t.connect(owner).setDistributor(d1.address, true);
+            await t.connect(owner).setDistributor(d2.address, true);
+            expect(await t.lockedOf(seller.address)).to.equal(600000);
+            await expect(t.connect(seller).transfer(d1.address, 300000))
+                .to.be.revertedWithCustomError(t, "SharesLocked").withArgs(seller.address, 0);
+            // (a) a distributor with shares is a holder: the third wallet does not fit
+            await expect(t.connect(owner).transfer(d1.address, 10))
+                .to.be.revertedWithCustomError(t, "TooManyHolders");
+            // (c) disabling distributors never re-opens the count
+            await t.connect(owner).setDistributor(seller.address, false);
+            await t.connect(owner).setDistributor(d1.address, false);
+            expect(await t.holderCount()).to.equal(2);
+            expect(await t.lockedOf(seller.address)).to.equal(600000);
+        });
+
+        it("M-2 (c): turning a distributor back into an investor cannot exceed maxHolders", async function () {
+            t = await create({ regime, lockup: 0, maxHolders: 2 });
+            await t.connect(owner).setDistributor(seller.address, true);
+            await t.connect(owner).setApproval([buyer.address], NEVER);
+            await t.connect(owner).transfer(seller.address, 5);
+            expect(await t.holderCount()).to.equal(2);
+            await expect(t.connect(owner).transfer(buyer.address, 1))
+                .to.be.revertedWithCustomError(t, "TooManyHolders");
+            await t.connect(owner).setDistributor(seller.address, false);
+            expect(await t.holderCount()).to.equal(2);
+            await expect(t.connect(owner).transfer(buyer.address, 1))
+                .to.be.revertedWithCustomError(t, "TooManyHolders");
+        });
+
+        // Audit 2026-12-17, B-3.
+        it("B-3: disabling a distributor voids its approvals; a manager's survive a transfer", async function () {
+            t = await create(NO_RULES);
+            await t.connect(owner).setDistributor(seller.address, true);
+            await t.connect(seller).setApproval([buyer.address], NEVER);
+            await t.connect(owner).setApproval([operational.address], NEVER);
+            expect(await t.isAllowed(buyer.address)).to.equal(true);
+            await t.connect(owner).setDistributor(seller.address, false);
+            expect(await t.isAllowed(buyer.address)).to.equal(false);
+            await expect(t.connect(owner).transfer(buyer.address, 1))
+                .to.be.revertedWithCustomError(t, "RecipientNotAllowed");
+            // a void approval is anybody's to redo, without NotYourApproval
+            await t.connect(owner).setDistributor(stranger.address, true);
+            await t.connect(stranger).setApproval([buyer.address], NEVER);
+            expect(await t.isAllowed(buyer.address)).to.equal(true);
+            // what the previous manager approved stays valid after a manager transfer
+            await t.connect(owner).transferManager(creator.address);
+            await t.connect(creator).acceptManager();
+            expect(await t.isDistributor(owner.address)).to.equal(false);
+            expect(await t.isAllowed(operational.address)).to.equal(true);
+            expect(await t.isAllowed(owner.address)).to.equal(true);
+        });
+
+        it("B-6: an approval dated in the past reverts, now is valid, 0 removes, max 50 per call", async function () {
+            t = await create(NO_RULES);
+            const now = (await ethers.provider.getBlock("latest")).timestamp;
+            await expect(t.connect(owner).setApproval([buyer.address], now - 1))
+                .to.be.revertedWithCustomError(t, "InvalidApproval");
+            // the next block is now+1: an `until` equal to that second is accepted
+            await ethers.provider.send("evm_setNextBlockTimestamp", [now + 10]);
+            await t.connect(owner).setApproval([buyer.address], now + 10);
+            await t.connect(owner).setApproval([buyer.address], 0);
+            expect((await t.approvals(buyer.address)).until).to.equal(0);
+            const many = Array.from({ length: 51 }, () => ethers.Wallet.createRandom().address);
+            await expect(t.connect(owner).setApproval(many, NEVER))
+                .to.be.revertedWithCustomError(t, "InvalidApproval");
+            await t.connect(owner).setApproval(many.slice(0, 50), NEVER);
+            expect(await t.isAllowed(many[49])).to.equal(true);
+        });
+
+        it("B-5: a drifted holder count reverts with its own error instead of underflowing", async function () {
+            t = await create(NO_RULES);
+            await t.connect(owner).setApproval([buyer.address], NEVER);
+            await t.connect(owner).transfer(buyer.address, 10);
+            const count = await t.holderCount();
+            expect(count).to.be.gt(0);
+            // corrupt the counter on purpose (only possible with a node cheat)
+            let slot = -1;
+            for (let i = 0; i < 64 && slot < 0; i++) {
+                const v = await ethers.provider.getStorageAt(t.address, i);
+                if (ethers.BigNumber.from(v).eq(count)) {
+                    await ethers.provider.send("hardhat_setStorageAt", [t.address, ethers.utils.hexValue(i), ethers.utils.hexZeroPad("0x0", 32)]);
+                    if ((await t.holderCount()).eq(0)) slot = i;
+                    else await ethers.provider.send("hardhat_setStorageAt", [t.address, ethers.utils.hexValue(i), v]);
+                }
+            }
+            expect(slot).to.be.gte(0);
+            await expect(t.connect(buyer).transfer(owner.address, 10))
+                .to.be.revertedWithCustomError(t, "HolderCountDesync");
+        });
+    });
+
+    describe("market venues (Uniswap v4 adapter and the like)", function () {
+        const regime = ethers.utils.formatBytes32String("us_reg_d_506c");
+        let t: Contract, p: Contract, venue: Contract;
+
+        const setup = async (rules: any, relocks: boolean) => {
+            const tx = await factory.connect(owner).createToken([owner.address, seller.address], [400000, 600000], rules);
+            const ev = (await tx.wait()).events.find((e: any) => e.event === "PermissionedTokenCreated");
+            t = await ethers.getContractAt("PermissionedParticipationToken", ev.args.token);
+            p = await createPool(owner, t.address);
+            venue = await (await ethers.getContractFactory("MockVenue")).deploy();
+            await t.connect(owner).addVenue(venue.address, relocks);
+            await t.connect(owner).setApproval([buyer.address, stranger.address], NEVER);
+        };
+
+        it("only the manager adds a venue, it must be a contract, and it is for good", async function () {
+            await setup(NO_RULES, false);
+            expect(await t.isVenue(venue.address)).to.equal(true);
+            expect(await t.isAllowed(venue.address)).to.equal(true);
+            expect(await t.venueCount()).to.equal(1);
+            const other = await (await ethers.getContractFactory("MockVenue")).deploy();
+            await expect(t.connect(stranger).addVenue(other.address, false))
+                .to.be.revertedWithCustomError(t, "NotManager");
+            await expect(t.connect(owner).addVenue(buyer.address, false)) // an EOA
+                .to.be.revertedWithCustomError(t, "InvalidVenue").withArgs(buyer.address);
+            await expect(t.connect(owner).addVenue(venue.address, true))
+                .to.be.revertedWithCustomError(t, "InvalidVenue");
+            await expect(t.connect(owner).setDistributor(venue.address, true))
+                .to.be.revertedWithCustomError(t, "InvalidVenue");
+            await t.connect(owner).setDistributor(other.address, true);
+            await expect(t.connect(owner).addVenue(other.address, false))
+                .to.be.revertedWithCustomError(t, "InvalidVenue");
+            for (let i = 1; i < 8; i++) {
+                const v = await (await ethers.getContractFactory("MockVenue")).deploy();
+                await t.connect(owner).addVenue(v.address, false);
+            }
+            const ninth = await (await ethers.getContractFactory("MockVenue")).deploy();
+            await expect(t.connect(owner).addVenue(ninth.address, false))
+                .to.be.revertedWithCustomError(t, "InvalidVenue");
+        });
+
+        it("does not count for maxHolders and has no lockup", async function () {
+            await setup({ regime, lockup: 30 * DAY, maxHolders: 3 }, false);
+            const before = await t.holderCount(); // owner and seller
+            await t.connect(owner).transfer(venue.address, 1000);
+            expect(await t.holderCount()).to.equal(before);
+            expect(await t.lockedOf(venue.address)).to.equal(0);
+            await venue.send(t.address, buyer.address, 10);
+            expect(await t.holderCount()).to.equal(before.add(1));
+            await venue.send(t.address, buyer.address, 990); // the venue empties: nobody leaves
+            expect(await t.holderCount()).to.equal(before.add(1));
+        });
+
+        it("a resale through the venue does not lock again, unless the issuer said so", async function () {
+            await setup({ regime, lockup: 30 * DAY, maxHolders: 0 }, false);
+            await t.connect(owner).transfer(venue.address, 100); // the issuer seeds the market
+            await venue.send(t.address, buyer.address, 100);
+            expect(await t.lockedOf(buyer.address)).to.equal(0);
+            await t.connect(buyer).transfer(stranger.address, 100);
+
+            await setup({ regime, lockup: 30 * DAY, maxHolders: 0 }, true);
+            await t.connect(owner).transfer(venue.address, 100);
+            await venue.send(t.address, buyer.address, 100);
+            expect(await t.lockedOf(buyer.address)).to.equal(100);
+            await expect(t.connect(buyer).transfer(stranger.address, 1))
+                .to.be.revertedWithCustomError(t, "SharesLocked");
+            // Selling INTO the venue still respects the seller's own lockup.
+            await expect(t.connect(buyer).transfer(venue.address, 1))
+                .to.be.revertedWithCustomError(t, "SharesLocked");
+        });
+
+        it("a contract with locked shares cannot become a venue (that would skip its lockup)", async function () {
+            await setup({ regime, lockup: 30 * DAY, maxHolders: 0 }, false);
+            const v = await (await ethers.getContractFactory("MockVenue")).deploy();
+            await t.connect(owner).setApproval([v.address], NEVER);
+            await t.connect(owner).transfer(v.address, 5);
+            await expect(t.connect(owner).addVenue(v.address, false))
+                .to.be.revertedWithCustomError(t, "InvalidVenue").withArgs(v.address);
+            await travel(31 * DAY);
+            await t.connect(owner).addVenue(v.address, false);
+        });
+
+        it("a holder that becomes a venue stops counting", async function () {
+            await setup(NO_RULES, false);
+            const v = await (await ethers.getContractFactory("MockVenue")).deploy();
+            await t.connect(owner).setApproval([v.address], NEVER);
+            await t.connect(owner).transfer(v.address, 5);
+            const n = await t.holderCount();
+            await t.connect(owner).addVenue(v.address, false);
+            expect(await t.holderCount()).to.equal(n.sub(1));
+        });
+
+        it("payouts skip the venue's shares: they go to the real holders, nothing is stranded", async function () {
+            await setup(NO_RULES, false);
+            await t.connect(seller).transfer(venue.address, 200000); // 20% of the supply sits in the market
+            await p.connect(stranger).deposit({ value: eth("1") });
+            await p.connect(owner).createDistribution(Zero);
+            expect(await t.venueBalanceAt(1)).to.equal(200000);
+            const r = await p.getRound(Zero, 0);
+            expect(r.totalSupplySnapshot).to.equal(800000);
+            const total = r.totalAmount;
+            expect(await p.getClaimable(venue.address, Zero, 0)).to.equal(0);
+            await expect(p.connect(stranger).claim(venue.address, Zero, 0))
+                .to.be.revertedWithCustomError(p, "NothingToClaim");
+            await p.connect(stranger).claim(owner.address, Zero, 0);
+            await p.connect(stranger).claim(seller.address, Zero, 0);
+            expect((await p.getRound(Zero, 0)).totalClaimed).to.equal(total); // the whole round, no remainder
+            expect(await ethers.provider.getBalance(venue.address)).to.equal(0);
+            expect(await p.getTotalDistAmount(Zero)).to.equal(0);
+        });
+
+        it("a venue added after a round claims nothing from it; its part waits for the reclaim", async function () {
+            await setup(NO_RULES, false);
+            const late = await (await ethers.getContractFactory("MockVenue")).deploy();
+            await t.connect(owner).setApproval([late.address], NEVER);
+            await t.connect(seller).transfer(late.address, 100000);
+            await p.connect(stranger).deposit({ value: eth("1") });
+            await p.connect(owner).createDistribution(Zero);
+            expect((await p.getRound(Zero, 0)).totalSupplySnapshot).to.equal(1000000); // not a venue yet
+            await t.connect(owner).addVenue(late.address, false);
+            expect(await p.getClaimable(late.address, Zero, 0)).to.equal(0);
+            await p.connect(stranger).claim(owner.address, Zero, 0);
+            await p.connect(stranger).claim(seller.address, Zero, 0);
+            // claims never exceed the round: what the late venue would have had (10%) stays reserved
+            const r = await p.getRound(Zero, 0);
+            expect(r.totalAmount.sub(r.totalClaimed)).to.equal(r.totalAmount.div(10));
         });
     });
 
@@ -285,10 +522,35 @@ describe("Permissioned trades", function () {
             await travel(12 * DAY);
             await w.connect(buyer).unwrap(10);
             expect(await asset.balanceOf(buyer.address)).to.equal(LOT.mul(10));
-            expect(await w.holderCount()).to.equal(0);
+            expect(await w.holderCount()).to.equal(1); // the manager
             await w.connect(owner).setRedemptionsOpen(false);
             await w.connect(owner).unwrap(990); // the manager always can
             expect(await asset.balanceOf(w.address)).to.equal(0);
+        });
+
+        // Audit 2026-12-17, B-2: as in Stellar, a mint does not bring a removed or expired wallet back.
+        it("B-2: wrap re-approves nobody that was removed or expired", async function () {
+            await asset.connect(owner).approve(w.address, LOT.mul(10));
+            await w.connect(owner).setApproval([buyer.address], NEVER);
+            await w.connect(owner).setApproval([buyer.address], 0);
+            await expect(w.connect(owner).wrap(buyer.address, 1))
+                .to.be.revertedWithCustomError(w, "RecipientNotAllowed").withArgs(buyer.address);
+            await w.connect(owner).setApproval([seller.address], (await now()) + DAY);
+            await travel(2 * DAY);
+            await expect(w.connect(owner).wrap(seller.address, 1))
+                .to.be.revertedWithCustomError(w, "RecipientNotAllowed").withArgs(seller.address);
+            // a wallet that never had an approval is approved by the mint, as before
+            await w.connect(owner).wrap(stranger.address, 1);
+            expect(await w.isAllowed(stranger.address)).to.equal(true);
+        });
+
+        // Audit 2026-12-17, I-4.
+        it("I-4: wrap never takes the supply above PoolMaster's shares limit", async function () {
+            const pmc = await ethers.getContractAt("PoolMasterConfig", await pm.getPoolMasterConfig());
+            await pmc.connect(creator).setSharesLimit(1005);
+            await asset.connect(owner).approve(w.address, LOT.mul(10));
+            await w.connect(owner).wrap(owner.address, 5);
+            await expect(w.connect(owner).wrap(owner.address, 1)).to.be.revertedWithCustomError(w, "InvalidRules");
         });
 
         it("sweeps the income and never the backing", async function () {

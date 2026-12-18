@@ -83,7 +83,7 @@ describe("DistributionPoolV2 — lazy pull-based distribution", function () {
 
     it("reports V2 version and the pool was created with V2 logic", async function () {
         const v = (await pool.functions.getPoolVersion())[0];
-        expect(v).to.equal("3.0");
+        expect(v).to.equal("3.1");
     });
 
     it("createDistribution snapshots the round (O(1)) and pro-rata claims pay out (native)", async function () {
