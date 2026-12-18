@@ -24,17 +24,19 @@ async function main() {
   const net = BY_CHAIN[chainId];
   if (!net) throw new Error(`no CONFIG for chain ${chainId}`);
   const cfg = CONFIG[net];
-  const d = fs.existsSync(cfg.file) ? JSON.parse(fs.readFileSync(cfg.file, "utf8")) : {};
+  const file = process.env.DEPLOY_FILE || cfg.file;
+  const d = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
   if (!d.poolMaster) throw new Error(`${cfg.file} no tiene poolMaster`);
   if ((await ethers.provider.getCode(d.poolMaster)) === "0x") throw new Error(`no hay contrato en ${d.poolMaster}`);
 
-  const [s] = await ethers.getSigners();
+  // Ensayo: IMPERSONATE=1 sobre anvil --fork-url ... --auto-impersonate (--network localhost)
+  const s = process.env.IMPERSONATE ? await ethers.getSigner(d.deployer) : (await ethers.getSigners())[0];
   console.log(`red: ${net}`);
   console.log(`deployer: ${s.address} | balance: ${ethers.utils.formatEther(await s.getBalance())} ETH`);
   console.log(`poolMaster: ${d.poolMaster}`);
 
   const deploy = async (name: string) => {
-    const c = await (await ethers.getContractFactory(name)).deploy(d.poolMaster);
+    const c = await (await ethers.getContractFactory(name, s)).deploy(d.poolMaster);
     await c.deployed();
     console.log(`\n${name} desplegado en ${c.address}`);
     console.log(`  tx ${c.deployTransaction.hash}`);
@@ -55,11 +57,11 @@ async function main() {
   };
 
   // Se guarda una por una: si falla la segunda, la primera no se pierde.
-  const save = () => fs.writeFileSync(cfg.file, JSON.stringify(d, null, 2) + "\n");
+  const save = () => fs.writeFileSync(file, JSON.stringify(d, null, 2) + "\n");
   if (!d.permissionedTokenFactory) { d.permissionedTokenFactory = await deploy("PermissionedTokenFactory"); save(); }
   if (!d.complianceWrapperFactory) { d.complianceWrapperFactory = await deploy("ComplianceWrapperFactory"); save(); }
 
-  console.log(`\nguardado en ${cfg.file}`);
+  console.log(`\nguardado en ${file}`);
   console.log("\nfalta en la DB (no lo hace este script):");
   console.log(`  UPDATE networks SET permissioned_token_factory = '${d.permissionedTokenFactory}',`);
   console.log(`    compliance_wrapper_factory = '${d.complianceWrapperFactory}' WHERE id = ${cfg.networkId};`);

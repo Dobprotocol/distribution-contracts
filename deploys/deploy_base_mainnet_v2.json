@@ -4,9 +4,9 @@
   "storage": "0x2BDE92fbE1E68703D1F4B344F6d9EC9E36033fAD",
   "poolMasterConfig": "0x80cc2C488DDB1D6082AEC050b4f634CbB3cAF03e",
   "poolMaster": "0x240f4b752189a68BD0C2B5B1dF5b29cB58e7CCF6",
-  "distributionPoolV2Logic": "0xE2DE466f55B987Ce6aD1A503b5DA15Ea364cf12B",
+  "distributionPoolV2Logic": "0x4154574795AdbaBC6Ff545588F8170B596Ae0b9F",
   "crowdfundingFactory": "0x30f29009E0D11dE0e8c5F64e031Bf3d113EE3ead",
-  "logicVersion": "2",
+  "logicVersion": "3",
   "sharesLimit": "1000000",
   "poolMasterLogic": "0x43eF74cDf70a7125886524B5DD4016fDe7bB6a8a",
   "audit_2026_08": {
@@ -33,5 +33,16 @@
     "0x931eF8053E997b1Bab68d1E900a061305c0Ff4FB"
   ],
   "holderRewardDistributor": "0xa34770b886d414F942de1d2C9826d37d0E814d45",
-  "holderRewardDistributorOwner": "0xd874452BdC9922291F40D2A4032Bd6aF5ccE6F5E"
+  "holderRewardDistributorOwner": "0xd874452BdC9922291F40D2A4032Bd6aF5ccE6F5E",
+  "permissioned_2026_12": {
+    "date": "2026-12-18",
+    "distributionPoolV2Logic": "0x4154574795AdbaBC6Ff545588F8170B596Ae0b9F",
+    "logicVersion": "3",
+    "previous": {
+      "distributionPoolV2Logic": "0xE2DE466f55B987Ce6aD1A503b5DA15Ea364cf12B",
+      "logicVersion": "2"
+    }
+  },
+  "permissionedTokenFactory": "0x2FE626FE483c2af6F55717471397fEB8f3Eb138A",
+  "complianceWrapperFactory": "0x877401241189A6f08D3e2BcaDa35811afaB94628"
 }
